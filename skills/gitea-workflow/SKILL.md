@@ -1,9 +1,12 @@
 ---
 name: gitea-workflow
-description: Clones, syncs, pushes branches, reads issues, and creates pull requests on self-hosted Gitea repositories using bundled scripts. Use when working with Gitea projects, Gitea issues, or Gitea pull requests. Do not use for GitHub repositories (use the GitHub plugin instead).
+description: Clones, syncs, pushes branches, reads issues, and creates pull requests on self-hosted Gitea repositories using bundled scripts. Use for Gitea projects, issues, or PRs; do not use for GitHub repositories. [v1.1.0]
+metadata:
+  version: "1.1.0"
+  updated: "2026-12-22"
 ---
 
-# Gitea Workflow
+# Gitea Workflow (v1.1.0)
 
 Use the bundled scripts in this skill's `scripts/` directory directly as black-box tools—do not read their full source unless debugging a failure.
 
@@ -12,7 +15,7 @@ Use the bundled scripts in this skill's `scripts/` directory directly as black-b
 The cloud environment must provide these environment variables (configured in Antigravity **Settings → Environments** or **Project Settings → Environment**):
 - `GITEA_URL` (e.g. `https://git.example.com` or `https://git.example.com:3000`; also accepts `GITEA_HOST` without scheme)
 - `GITEA_USER` (Gitea username)
-- `GITEA_TOKEN` (Gitea Personal Access Token)
+- `GITEA_TOKEN` (Gitea Personal Access Token; recommended scopes: `write:repository`, `write:issue`, optional `read:user`)
 - Optional: `GIT_USER_NAME`, `GIT_USER_EMAIL`
 
 ## Security Rules
@@ -35,14 +38,22 @@ bash "<SKILL_DIR>/scripts/gitea_git.sh" sync <owner/repo> [target_dir] [branch]
 ```bash
 bash "<SKILL_DIR>/scripts/gitea_git.sh" auth
 ```
+- To check bundled script version:
+```bash
+bash "<SKILL_DIR>/scripts/gitea_git.sh" --version
+```
 
 ### 2. Query Gitea & manage Issues / PRs
 ```bash
-# Verify authentication
+# Check script version
+python3 "<SKILL_DIR>/scripts/gitea_api.py" --version
+
+# Verify authentication (works even without read:user scope; also prints skill_version)
 python3 "<SKILL_DIR>/scripts/gitea_api.py" whoami
 
-# List accessible repositories
-python3 "<SKILL_DIR>/scripts/gitea_api.py" repos --limit 30
+# List recently updated repositories (or search with -q)
+python3 "<SKILL_DIR>/scripts/gitea_api.py" repos --limit 20
+python3 "<SKILL_DIR>/scripts/gitea_api.py" repos -q <keyword> --limit 10
 
 # List open issues
 python3 "<SKILL_DIR>/scripts/gitea_api.py" issues <owner/repo> --state open --limit 20

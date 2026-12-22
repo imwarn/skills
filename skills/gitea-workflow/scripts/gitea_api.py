@@ -7,6 +7,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+SKILL_VERSION = "1.1.0"
+
+
+class GiteaAPIError(Exception):
+    def __init__(self, code, method, path, body):
+        self.code = code
+        self.method = method
+        self.path = path
+        self.body = body
+        super().__init__(f"Gitea API error {code} on {method} {path}: {body[:500]}")
+
 
 def get_config():
     raw_url = (os.environ.get("GITEA_URL") or os.environ.get("GITEA_HOST") or "").strip()
@@ -20,16 +31,18 @@ def get_config():
     return raw_url.rstrip("/"), token
 
 
-def api_request(method, path, params=None, payload=None):
+def api_request(method, path, params=None, payload=None, raise_on_http=False):
     base_url, token = get_config()
     url = f"{base_url}/api/v1{path}"
     if params:
-        url += "?" + urllib.parse.urlencode(params)
+        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
+        if clean_params:
+            url += "?" + urllib.parse.urlencode(clean_params)
 
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/json",
-        "User-Agent": "antigravity-gitea-workflow/1.0",
+        "User-Agent": f"antigravity-gitea-workflow/{SKILL_VERSION}",
     }
     data = None
     if payload is not None:
@@ -43,7 +56,10 @@ def api_request(method, path, params=None, payload=None):
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
-        sys.exit(f"Gitea API error {e.code} on {method} {path}: {err_body[:500]}")
+        err = GiteaAPIError(e.code, method, path, err_body)
+        if raise_on_http:
+            raise err
+        sys.exit(str(err))
     except urllib.error.URLError as e:
         sys.exit(f"Network error contacting Gitea on {path}: {e.reason}")
 
@@ -59,16 +75,45 @@ def parse_repo(repo_str):
 
 
 def cmd_whoami(_args):
-    user = api_request("GET", "/user")
-    print(json.dumps({
-        "login": user.get("login"),
-        "full_name": user.get("full_name"),
-        "email": user.get("email"),
-    }, ensure_ascii=False, indent=2))
+    base_url, _ = get_config()
+    try:
+        user = api_request("GET", "/user", raise_on_http=True)
+        print(json.dumps({
+            "status": "ok",
+            "skill_version": SKILL_VERSION,
+            "instance": base_url,
+            "login": user.get("login"),
+            "full_name": user.get("full_name"),
+            "email": user.get("email"),
+        }, ensure_ascii=False, indent=2))
+    except GiteaAPIError as e:
+        if e.code == 403:
+            res = api_request("GET", "/repos/search", params={"limit": 1})
+            repos = res.get("data", []) if isinstance(res, dict) else res
+            print(json.dumps({
+                "status": "ok_without_read_user",
+                "skill_version": SKILL_VERSION,
+                "instance": base_url,
+                "configured_user": os.environ.get("GITEA_USER", ""),
+                "repo_api_accessible": True,
+                "sample_repo": repos[0].get("full_name") if repos else None,
+                "note": "Token is valid for repository/issue/PR APIs; /user requires optional read:user scope.",
+            }, ensure_ascii=False, indent=2))
+        else:
+            sys.exit(str(e))
 
 
 def cmd_repos(args):
-    repos = api_request("GET", "/user/repos", params={"limit": args.limit, "page": args.page})
+    params = {
+        "limit": args.limit,
+        "page": args.page,
+        "sort": args.sort,
+        "order": args.order,
+    }
+    if args.query:
+        params["q"] = args.query
+    res = api_request("GET", "/repos/search", params=params)
+    repos = res.get("data", []) if isinstance(res, dict) else res
     out = [
         {
             "full_name": r.get("full_name"),
@@ -180,12 +225,21 @@ def cmd_pr_create(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Lightweight Gitea REST API helper")
+    parser.add_argument(
+        "--version",
+        "-v",
+        action="version",
+        version=f"gitea-workflow {SKILL_VERSION}",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_who = sub.add_parser("whoami", help="Verify token and print current Gitea user")
+    p_who = sub.add_parser("whoami", help="Verify token and print current Gitea user or access status")
     p_who.set_defaults(func=cmd_whoami)
 
-    p_repos = sub.add_parser("repos", help="List accessible repositories")
+    p_repos = sub.add_parser("repos", help="List or search accessible repositories (sorted by updated desc)")
+    p_repos.add_argument("-q", "--query", default="", help="Optional keyword filter")
+    p_repos.add_argument("--sort", default="updated", choices=["updated", "created", "alpha", "stars", "forks"])
+    p_repos.add_argument("--order", default="desc", choices=["asc", "desc"])
     p_repos.add_argument("--limit", type=int, default=30)
     p_repos.add_argument("--page", type=int, default=1)
     p_repos.set_defaults(func=cmd_repos)

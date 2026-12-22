@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SKILL_VERSION="1.1.0"
 export GIT_TERMINAL_PROMPT=0
 
 usage() {
   cat <<'EOF'
 Usage:
+  gitea_git.sh --version
   gitea_git.sh auth
   gitea_git.sh sync <owner/repo> [target_dir] [branch]
 EOF
   exit 1
 }
+
+cmd="${1:-}"
+[ -n "$cmd" ] || usage
+
+if [ "$cmd" = "--version" ] || [ "$cmd" = "-v" ] || [ "$cmd" = "version" ]; then
+  echo "gitea-workflow ${SKILL_VERSION}"
+  exit 0
+fi
+
+shift
 
 configure_auth() {
   python3 - <<'PY'
@@ -79,10 +91,6 @@ setup_git_config() {
   fi
 }
 
-cmd="${1:-}"
-[ -n "$cmd" ] || usage
-shift
-
 auth_output="$(configure_auth)"
 BASE_URL="$(printf '%s\n' "$auth_output" | sed -n '1p')"
 HOST_ONLY="$(printf '%s\n' "$auth_output" | sed -n '2p')"
@@ -90,7 +98,7 @@ setup_git_config "$HOST_ONLY"
 
 case "$cmd" in
   auth)
-    echo "Git authentication configured for ${BASE_URL}."
+    echo "Git authentication configured for ${BASE_URL} (gitea-workflow v${SKILL_VERSION})."
     ;;
 
   sync)
