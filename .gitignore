@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+._*
+
+# Secrets & local config
+.env
+.env.*
+*.local
+.git-credentials
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node (for future script-based skills)
+node_modules/
+
+# Editors & temp files
+*.swp
+*.swo
+*~
+*.log
+.vscode/
+.idea/
